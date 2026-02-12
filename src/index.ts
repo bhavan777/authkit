@@ -3,6 +3,7 @@ import cors from 'cors';
 import env from './config/env';
 import healthRouter from './routes/health';
 import authRouter from './routes/auth';
+import orgRouter from './routes/org';
 
 const app = express();
 const PORT = env.PORT;
@@ -15,6 +16,7 @@ app.use(express.urlencoded({ extended: true }));
 // Routes
 app.use('/api/health', healthRouter);
 app.use('/api/auth', authRouter);
+app.use('/api/orgs', orgRouter);
 
 // Basic root endpoint
 app.get('/', (req: express.Request, res: express.Response) => {
