@@ -246,8 +246,9 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
 };
 
 // Central authorize endpoint: checks if user (via accessToken) can do action
+// Now uses orgAuth middleware + org match to prevent cross-org session reuse
 // Returns allowed: bool + details (minimal authz contract)
-router.post('/authorize', async (req: Request, res: Response) => {
+router.post('/authorize', orgAuth, async (req: Request, res: Response) => {
   try {
     const { accessToken, action } = req.body;
 
@@ -269,7 +270,13 @@ router.post('/authorize', async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Check role perms (org-scoped implicitly via session)
+    // Explicit org match via orgAuth middleware to prevent cross-org session reuse
+    const reqOrg = (req as any).org;
+    if (session.orgId !== reqOrg.id || user.orgId !== reqOrg.id) {
+      return res.status(403).json({ error: 'Session does not belong to this organization' });
+    }
+
+    // Check role perms (org-scoped)
     const allowedActions = ROLE_PERMISSIONS[user.role] || [];
     const isAllowed = allowedActions.includes(action);
 
