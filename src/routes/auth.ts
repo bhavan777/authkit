@@ -161,6 +161,83 @@ router.post('/login', orgAuth, async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/auth/refresh - Rotate tokens using refreshToken (minimal lifecycle)
+router.post('/refresh', async (req: Request, res: Response) => {
+  try {
+    const { refreshToken } = req.body;
+
+    if (!refreshToken) {
+      return res.status(400).json({ error: 'Refresh token required' });
+    }
+
+    let sessions = await loadSessions();
+    const sessionIndex = sessions.findIndex(s => s.refreshToken === refreshToken);
+
+    if (sessionIndex === -1) {
+      return res.status(401).json({ error: 'Invalid refresh token' });
+    }
+
+    const session = sessions[sessionIndex];
+
+    // Basic expiry check
+    if (new Date(session.expiresAt) < new Date()) {
+      sessions.splice(sessionIndex, 1); // Cleanup expired
+      await saveSessions(sessions);
+      return res.status(401).json({ error: 'Session expired' });
+    }
+
+    // Rotate tokens (new opaque pair, extend expiry)
+    const { accessToken: newAccess, refreshToken: newRefresh } = generateOpaqueTokens();
+    const newExpiresAt = new Date(Date.now() + 900000).toISOString(); // 15 min
+
+    sessions[sessionIndex] = {
+      ...session,
+      accessToken: newAccess,
+      refreshToken: newRefresh,
+      expiresAt: newExpiresAt,
+    };
+    await saveSessions(sessions);
+
+    res.json({
+      message: 'Tokens rotated successfully',
+      session: {
+        id: sessions[sessionIndex].id,
+        accessToken: newAccess,
+        refreshToken: newRefresh,
+        expiresAt: newExpiresAt,
+        tokenType: 'Bearer',
+      },
+    });
+  } catch (error) {
+    console.error('Refresh error:', error);
+    res.status(500).json({ error: 'Refresh failed' });
+  }
+});
+
+// POST /api/auth/logout - Revoke session (minimal)
+router.post('/logout', async (req: Request, res: Response) => {
+  try {
+    const { refreshToken } = req.body; // Or accessToken, minimal use refresh
+
+    if (!refreshToken) {
+      return res.status(400).json({ error: 'Refresh token required' });
+    }
+
+    let sessions = await loadSessions();
+    const sessionIndex = sessions.findIndex(s => s.refreshToken === refreshToken);
+
+    if (sessionIndex !== -1) {
+      sessions.splice(sessionIndex, 1); // Revoke by removal
+      await saveSessions(sessions);
+    }
+
+    res.json({ message: 'Logout successful (session revoked)' });
+  } catch (error) {
+    console.error('Logout error:', error);
+    res.status(500).json({ error: 'Logout failed' });
+  }
+});
+
 export default router;
 
 
