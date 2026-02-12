@@ -61,7 +61,7 @@ router.post('/signup', orgAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'User already exists in this org' });
     }
 
-    // Hash + create user
+    // Hash + create user (with minimal org-scoped role for authz)
     const passwordHash = await bcrypt.hash(password, 10);
     const userId = uuidv4();
 
@@ -70,6 +70,7 @@ router.post('/signup', orgAuth, async (req: Request, res: Response) => {
       email,
       passwordHash,
       orgId: org.id,
+      role: 'member', // Default; 'admin' for elevated perms
       createdAt: new Date().toISOString(),
     };
 
@@ -95,7 +96,7 @@ router.post('/signup', orgAuth, async (req: Request, res: Response) => {
 
     res.status(201).json({
       message: 'User signup successful',
-      user: { id: userId, email, orgId: org.id },
+      user: { id: userId, email, orgId: org.id, role: 'member' },
       session: {
         id: newSession.id,
         accessToken,
@@ -146,7 +147,7 @@ router.post('/login', orgAuth, async (req: Request, res: Response) => {
 
     res.json({
       message: 'Login successful',
-      user: { id: user.id, email, orgId: org.id },
+      user: { id: user.id, email, orgId: org.id, role: user.role || 'member' },
       session: {
         id: newSession.id,
         accessToken,
@@ -235,6 +236,52 @@ router.post('/logout', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Logout error:', error);
     res.status(500).json({ error: 'Logout failed' });
+  }
+});
+
+// Minimal role-based authz (org-scoped, hardcoded perms map)
+const ROLE_PERMISSIONS: Record<string, string[]> = {
+  member: ['read:users', 'read:orgs'], // Basic
+  admin: ['read:users', 'write:users', 'read:orgs', 'write:orgs', 'admin:actions'], // Elevated
+};
+
+// Central authorize endpoint: checks if user (via accessToken) can do action
+// Returns allowed: bool + details (minimal authz contract)
+router.post('/authorize', async (req: Request, res: Response) => {
+  try {
+    const { accessToken, action } = req.body;
+
+    if (!accessToken || !action) {
+      return res.status(400).json({ error: 'Access token and action required' });
+    }
+
+    const sessions = await loadSessions();
+    const session = sessions.find(s => s.accessToken === accessToken);
+
+    if (!session || new Date(session.expiresAt) < new Date()) {
+      return res.status(401).json({ error: 'Invalid or expired session' });
+    }
+
+    const users = await loadUsers();
+    const user = users.find(u => u.id === session.userId);
+
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check role perms (org-scoped implicitly via session)
+    const allowedActions = ROLE_PERMISSIONS[user.role] || [];
+    const isAllowed = allowedActions.includes(action);
+
+    res.json({
+      allowed: isAllowed,
+      user: { id: user.id, role: user.role, orgId: user.orgId },
+      action,
+      reason: isAllowed ? 'Permission granted' : 'Insufficient permissions',
+    });
+  } catch (error) {
+    console.error('Authorize error:', error);
+    res.status(500).json({ error: 'Authorization check failed' });
   }
 });
 
