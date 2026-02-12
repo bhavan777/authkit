@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
-import env from './config/env.js';
-import healthRouter from './routes/health.js';
+import env from './config/env';
+import healthRouter from './routes/health';
 
 const app = express();
 const PORT = env.PORT;
@@ -15,7 +15,7 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/api/health', healthRouter);
 
 // Basic root endpoint
-app.get('/', (req, res) => {
+app.get('/', (req: express.Request, res: express.Response) => {
   res.json({ message: 'Welcome to Authkit API' });
 });
 
