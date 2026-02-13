@@ -1,41 +1,10 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import fs from 'fs-extra';
 import { v4 as uuidv4 } from 'uuid';
-import path from 'path';
 import { orgAuth } from '../middleware/orgAuth';
+import { getUsers, saveUsers, getSessions, saveSessions } from '../storage';
 
 const router = Router();
-
-// Reuse storage pattern (file-based JSON like orgs) for users + sessions
-const DATA_DIR = path.join(process.cwd(), 'data');
-const USERS_FILE = path.join(DATA_DIR, 'users.json');
-const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
-
-// Init storage
-const initStorage = async () => {
-  await fs.ensureDir(DATA_DIR);
-  if (!await fs.pathExists(USERS_FILE)) await fs.writeJson(USERS_FILE, []);
-  if (!await fs.pathExists(SESSIONS_FILE)) await fs.writeJson(SESSIONS_FILE, []);
-};
-
-const loadUsers = async (): Promise<any[]> => {
-  await initStorage();
-  return await fs.readJson(USERS_FILE);
-};
-
-const saveUsers = async (users: any[]) => {
-  await fs.writeJson(USERS_FILE, users, { spaces: 2 });
-};
-
-const loadSessions = async (): Promise<any[]> => {
-  await initStorage();
-  return await fs.readJson(SESSIONS_FILE);
-};
-
-const saveSessions = async (sessions: any[]) => {
-  await fs.writeJson(SESSIONS_FILE, sessions, { spaces: 2 });
-};
 
 // Generate opaque tokens (no JWT - random strings for sessions)
 const generateOpaqueTokens = () => {
@@ -54,7 +23,7 @@ router.post('/signup', orgAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Email and password required' });
     }
 
-    const users = await loadUsers();
+    const users = getUsers();
 
     // Check if user exists in org
     if (users.some(u => u.email === email && u.orgId === org.id)) {
@@ -81,7 +50,7 @@ router.post('/signup', orgAuth, async (req: Request, res: Response) => {
     const { accessToken, refreshToken } = generateOpaqueTokens();
     const expiresAt = new Date(Date.now() + 900000).toISOString(); // 15 min
 
-    const sessions = await loadSessions();
+    const sessions = getSessions();
     const newSession = {
       id: uuidv4(),
       userId,
@@ -121,7 +90,7 @@ router.post('/login', orgAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Email and password required' });
     }
 
-    const users = await loadUsers();
+    const users = getUsers();
     const user = users.find(u => u.email === email && u.orgId === org.id);
 
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
@@ -132,7 +101,7 @@ router.post('/login', orgAuth, async (req: Request, res: Response) => {
     const { accessToken, refreshToken } = generateOpaqueTokens();
     const expiresAt = new Date(Date.now() + 900000).toISOString(); // 15 min
 
-    const sessions = await loadSessions();
+    const sessions = getSessions();
     const newSession = {
       id: uuidv4(),
       userId: user.id,
@@ -171,7 +140,8 @@ router.post('/refresh', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Refresh token required' });
     }
 
-    let sessions = await loadSessions();
+    // Use centralized get (in-memory)
+    let sessions = getSessions();
     const sessionIndex = sessions.findIndex(s => s.refreshToken === refreshToken);
 
     if (sessionIndex === -1) {
@@ -224,7 +194,8 @@ router.post('/logout', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Refresh token required' });
     }
 
-    let sessions = await loadSessions();
+    // Use centralized get (in-memory)
+    let sessions = getSessions();
     const sessionIndex = sessions.findIndex(s => s.refreshToken === refreshToken);
 
     if (sessionIndex !== -1) {
@@ -256,14 +227,16 @@ router.post('/authorize', orgAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Access token and action required' });
     }
 
-    const sessions = await loadSessions();
+    // Use centralized get (in-memory)
+    const sessions = getSessions();
     const session = sessions.find(s => s.accessToken === accessToken);
 
     if (!session || new Date(session.expiresAt) < new Date()) {
       return res.status(401).json({ error: 'Invalid or expired session' });
     }
 
-    const users = await loadUsers();
+    // Use centralized get (in-memory)
+    const users = getUsers();
     const user = users.find(u => u.id === session.userId);
 
     if (!user) {

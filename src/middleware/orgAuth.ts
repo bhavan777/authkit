@@ -1,20 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
-import fs from 'fs-extra';
-import path from 'path';
+import { getOrgs } from '../storage';
 
 // Minimal org auth middleware to establish tenant context
 // Checks client credentials in headers (X-Client-ID, X-Client-Secret)
 // Attaches org to req.org for downstream routes (future sessions/users)
-const DATA_DIR = path.join(process.cwd(), 'data');
-const ORGS_FILE = path.join(DATA_DIR, 'orgs.json');
-
-// Simple load (dupe minimal from org route for now)
-const loadOrgs = async (): Promise<any[]> => {
-  if (await fs.pathExists(ORGS_FILE)) {
-    return await fs.readJson(ORGS_FILE);
-  }
-  return [];
-};
 
 export const orgAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -25,7 +14,8 @@ export const orgAuth = async (req: Request, res: Response, next: NextFunction) =
       return res.status(401).json({ error: 'Client credentials required in headers (X-Client-ID, X-Client-Secret)' });
     }
 
-    const orgs = await loadOrgs();
+    // Use centralized in-memory storage (no dup load)
+    const orgs = getOrgs();
     const org = orgs.find(o => o.clientId === clientId && o.clientSecret === clientSecret);
 
     if (!org) {

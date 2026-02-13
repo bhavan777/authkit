@@ -4,6 +4,7 @@ import env from './config/env';
 import healthRouter from './routes/health';
 import authRouter from './routes/auth';
 import orgRouter from './routes/org';
+import { initStorage } from './storage';
 
 const app = express();
 const PORT = env.PORT;
@@ -23,8 +24,14 @@ app.get('/', (req: express.Request, res: express.Response) => {
   res.json({ message: 'Welcome to Authkit API' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Authkit server running on port ${PORT} in ${env.NODE_ENV} mode`);
-});
+// Async startup with storage init
+const startServer = async () => {
+  await initStorage(); // Central load to memory
+  app.listen(PORT, () => {
+    console.log(`Authkit server running on port ${PORT} in ${env.NODE_ENV} mode`);
+  });
+};
+
+startServer().catch(console.error);
 
 export default app;
